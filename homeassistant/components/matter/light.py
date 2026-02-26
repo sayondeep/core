@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from chip.clusters import Objects as clusters
-from chip.clusters.Objects import NullValue
+from matter.clusters import Objects as clusters
+from matter.clusters.Objects import NullValue
 from matter_server.client.models import device_types
 
 from homeassistant.components.light import (

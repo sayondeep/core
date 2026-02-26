@@ -6,9 +6,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from chip.clusters import Objects as clusters
-from chip.clusters.ClusterObjects import ClusterAttributeDescriptor, ClusterCommand
-from chip.clusters.Types import Nullable
+from matter.clusters import Objects as clusters
+from matter.clusters.ClusterObjects import ClusterAttributeDescriptor, ClusterCommand
+from matter.clusters.Types import Nullable
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.config_entries import ConfigEntry

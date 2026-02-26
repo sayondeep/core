@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from chip.clusters import Objects as clusters
+from matter.clusters import Objects as clusters
 from matter_server.client.models import device_types
 
 from homeassistant.components.valve import (

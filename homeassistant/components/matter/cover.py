@@ -7,7 +7,7 @@ from enum import IntEnum
 from math import floor
 from typing import Any
 
-from chip.clusters import Objects as clusters
+from matter.clusters import Objects as clusters
 
 from homeassistant.components.cover import (
     ATTR_POSITION,

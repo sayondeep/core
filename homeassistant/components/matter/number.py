@@ -6,8 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from chip.clusters import Objects as clusters
-from chip.clusters.ClusterObjects import ClusterAttributeDescriptor, ClusterCommand
+from matter.clusters import Objects as clusters
+from matter.clusters.ClusterObjects import ClusterAttributeDescriptor, ClusterCommand
 from matter_server.client.models import device_types
 from matter_server.common import custom_clusters
 

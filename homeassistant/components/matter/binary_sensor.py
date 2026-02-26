@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from chip.clusters import Objects as clusters
-from chip.clusters.Objects import uint
-from chip.clusters.Types import Nullable, NullValue
+from matter.clusters import Objects as clusters
+from matter.clusters.Objects import uint
+from matter.clusters.Types import Nullable, NullValue
 from matter_server.client.models import device_types
 
 from homeassistant.components.binary_sensor import (

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from chip.clusters import Objects as clusters
+from matter.clusters import Objects as clusters
 
 from homeassistant.components.button import (
     ButtonDeviceClass,

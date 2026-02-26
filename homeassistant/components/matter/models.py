@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
-from chip.clusters import Objects as clusters
-from chip.clusters.Objects import Cluster, ClusterAttributeDescriptor
+from matter.clusters import Objects as clusters
+from matter.clusters.Objects import Cluster, ClusterAttributeDescriptor
 from matter_server.client.models.device_types import DeviceType
 from matter_server.client.models.node import MatterEndpoint
 

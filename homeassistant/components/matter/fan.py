@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from chip.clusters import Objects as clusters
+from matter.clusters import Objects as clusters
 
 from homeassistant.components.fan import (
     DIRECTION_FORWARD,

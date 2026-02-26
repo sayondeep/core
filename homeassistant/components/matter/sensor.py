@@ -6,9 +6,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, cast
 
-from chip.clusters import Objects as clusters
-from chip.clusters.ClusterObjects import ClusterAttributeDescriptor
-from chip.clusters.Types import Nullable, NullValue
+from matter.clusters import Objects as clusters
+from matter.clusters.ClusterObjects import ClusterAttributeDescriptor
+from matter.clusters.Types import Nullable, NullValue
 from matter_server.client.models import device_types
 from matter_server.common.custom_clusters import (
     DraftElectricalMeasurementCluster,

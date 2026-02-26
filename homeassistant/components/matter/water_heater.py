@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, cast
 
-from chip.clusters import Objects as clusters
-from chip.clusters.Types import Nullable
+from matter.clusters import Objects as clusters
+from matter.clusters.Types import Nullable
 from matter_server.client.models import device_types
 from matter_server.common.errors import MatterError
 from matter_server.common.helpers.util import create_attribute_path_from_attribute

@@ -8,8 +8,8 @@ import functools
 import logging
 from typing import TYPE_CHECKING, Any, Concatenate, cast
 
-from chip.clusters import Objects as clusters
-from chip.clusters.Objects import ClusterAttributeDescriptor, ClusterCommand, NullValue
+from matter.clusters import Objects as clusters
+from matter.clusters.Objects import ClusterAttributeDescriptor, ClusterCommand, NullValue
 from matter_server.common.errors import MatterError
 from matter_server.common.helpers.util import (
     create_attribute_path,
