@@ -127,6 +127,9 @@
       "pause": {
         "name": "[%key:common::action::pause%]"
       },
+      "play_chime": {
+        "name": "Play chime"
+      },
       "reset_filter_condition": {
         "name": "Reset filter condition"
       },

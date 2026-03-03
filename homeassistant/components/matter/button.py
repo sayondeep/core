@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from matter.clusters import Objects as clusters
+from matter_server.client.models import device_types
 
 from homeassistant.components.button import (
     ButtonDeviceClass,
@@ -47,9 +48,20 @@ class MatterCommandButton(MatterEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         """Handle the button press leveraging a Matter command."""
-        if TYPE_CHECKING:
-            assert self.entity_description.command is not None
-        await self.send_device_command(self.entity_description.command())
+        # For Chime PlayChimeSound, use SelectedChime attribute if available
+        if self.entity_description.key == "ChimePlayChimeSound":
+            selected_chime = self.get_matter_attribute_value(
+                clusters.Chime.Attributes.SelectedChime
+            )
+            # If SelectedChime is available, use it; otherwise play default (None)
+            command = clusters.Chime.Commands.PlayChimeSound(
+                chimeID=selected_chime if selected_chime is not None else None
+            )
+            await self.send_device_command(command)
+        else:
+            if TYPE_CHECKING:
+                assert self.entity_description.command is not None
+            await self.send_device_command(self.entity_description.command())
 
 
 # Discovery schema(s) to map Matter Attributes to HA entities
@@ -168,5 +180,17 @@ DISCOVERY_SCHEMAS = [
         ),
         value_contains=clusters.WaterHeaterManagement.Commands.CancelBoost.command_id,
         allow_multi=True,  # Also used in water_heater
+    ),
+    MatterDiscoverySchema(
+        platform=Platform.BUTTON,
+        entity_description=MatterButtonEntityDescription(
+            key="ChimePlayChimeSound",
+            translation_key="play_chime",
+            command=None,  # Handled specially in async_press to use SelectedChime
+        ),
+        entity_class=MatterCommandButton,
+        required_attributes=(clusters.Chime.Attributes.InstalledChimeSounds,),
+        device_type=(device_types.Chime,),
+        optional_attributes=(clusters.Chime.Attributes.SelectedChime,),
     ),
 ]
