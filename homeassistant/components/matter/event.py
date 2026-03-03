@@ -136,6 +136,29 @@ class MatterEventEntity(MatterEntity, EventEntity):
 
 # Discovery schema(s) to map Matter Attributes to HA entities
 DISCOVERY_SCHEMAS = [
+    # Doorbell device type (0x0148) - Switch cluster with MomentarySwitch feature.
+    # Uses DOORBELL device class for proper UI representation.
+    # Must be listed before GenericSwitch to take priority when an endpoint
+    # reports both Doorbell and GenericSwitch device types.
+    MatterDiscoverySchema(
+        platform=Platform.EVENT,
+        entity_description=MatterEventEntityDescription(
+            key="Doorbell",
+            device_class=EventDeviceClass.DOORBELL,
+            translation_key="doorbell",
+        ),
+        entity_class=MatterEventEntity,
+        required_attributes=(
+            clusters.Switch.Attributes.CurrentPosition,
+            clusters.Switch.Attributes.FeatureMap,
+        ),
+        device_type=(device_types.Doorbell,),
+        optional_attributes=(
+            clusters.Switch.Attributes.NumberOfPositions,
+            clusters.FixedLabel.Attributes.LabelList,
+        ),
+        allow_multi=True,  # also used for sensor (current position) entity
+    ),
     MatterDiscoverySchema(
         platform=Platform.EVENT,
         entity_description=MatterEventEntityDescription(
@@ -149,6 +172,7 @@ DISCOVERY_SCHEMAS = [
             clusters.Switch.Attributes.FeatureMap,
         ),
         device_type=(device_types.GenericSwitch,),
+        not_device_type=(device_types.Doorbell,),
         optional_attributes=(
             clusters.Switch.Attributes.NumberOfPositions,
             clusters.FixedLabel.Attributes.LabelList,

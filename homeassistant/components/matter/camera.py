@@ -583,6 +583,31 @@ class MatterCamera(MatterEntity, Camera):
                 self._cleanup_session(session_id, webrtc_session_id)
             )
 
+    async def async_turn_on(self) -> None:
+        """Turn on camera.
+
+        For Matter cameras, this ensures the camera is ready for streaming.
+        The actual stream will start when the frontend requests it via WebRTC.
+
+        To automatically show the camera stream when doorbell is pressed, create
+        an automation with:
+        - Trigger: Event entity (event.doorbell_entity_id) with event_type "initial_press"
+        - Action: Use browser_mod.popup service to open camera view, or navigate to camera page
+        """
+        self._attr_is_on = True
+        self.async_write_ha_state()
+
+    async def async_turn_off(self) -> None:
+        """Turn off camera.
+
+        For Matter cameras, this stops any active streams and marks the camera as off.
+        """
+        # Clean up any active WebRTC sessions
+        for session_id in list(self._webrtc_sessions.keys()):
+            await self._cleanup_session(session_id, None)
+        self._attr_is_on = False
+        self.async_write_ha_state()
+
     @callback
     def _update_from_device(self) -> None:
         """Update data from Matter device."""
