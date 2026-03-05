@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from dataclasses import dataclass
 from typing import Any
 
@@ -54,7 +55,6 @@ DEFAULT_AUDIO_CHANNEL_COUNT = 1
 DEFAULT_AUDIO_SAMPLE_RATE = 48000
 DEFAULT_AUDIO_BIT_RATE = 20000
 DEFAULT_AUDIO_BIT_DEPTH = 24
-
 
 def _get_field(response: Any, field_name: str) -> Any:
     """Get a field from a command response that may be a dict or dataclass.
@@ -135,17 +135,216 @@ class MatterCamera(MatterEntity, Camera):
         # from SendingAnswer to SendingICECandidates, which prevents the
         # camera from ever sending the Answer command back to us.
         self._answer_received: set[str] = set()
+        # Snapshot stream management
+        self._snapshot_stream_id: int | None = None
+        self._snapshot_resolution: (
+            clusters.CameraAvStreamManagement.Structs.VideoResolutionStruct | None
+        ) = None
 
     @property
     def available(self) -> bool:
         """Return True if entity is available."""
         return self._endpoint.node.available and super().available
 
+    async def _allocate_snapshot_stream(self) -> int | None:
+        """Allocate a snapshot stream on the camera device.
+
+        Reads the device's SnapshotCapabilities attribute (live from device)
+        and allocates a stream using the exact approach from the Matter SDK
+        test suite (TC_AVSM_2_10): use the capability's resolution for both
+        minResolution and maxResolution, quality=90.
+
+        Returns the snapshotStreamID or None if allocation fails.
+        """
+        node_id = self._endpoint.node.node_id
+        endpoint_id = self._endpoint.endpoint_id
+        cluster_id = clusters.CameraAvStreamManagement.id
+
+        # Live-read SnapshotCapabilities from the device (not from cache)
+        cap_attr = clusters.CameraAvStreamManagement.Attributes.SnapshotCapabilities
+        cap_path = f"{endpoint_id}/{cluster_id}/{cap_attr.attribute_id}"
+
+        try:
+            await self.matter_client.refresh_attribute(node_id, cap_path)
+        except Exception as err:
+            LOGGER.warning("Failed to refresh SnapshotCapabilities: %s", err)
+
+        capabilities = self.get_matter_attribute_value(cap_attr)
+        if not capabilities:
+            LOGGER.warning(
+                "Device has no snapshot capabilities, cannot allocate stream"
+            )
+            return None
+
+        # Use the first available capability — matching the SDK test approach
+        cap = capabilities[0]
+        cap_resolution = _get_field(cap, "resolution")
+        cap_max_frame_rate = _get_field(cap, "maxFrameRate")
+        cap_image_codec = _get_field(cap, "imageCodec")
+
+        if cap_resolution is None or cap_image_codec is None:
+            LOGGER.warning("Incomplete snapshot capabilities: %s", cap)
+            return None
+
+        # The SDK test uses capability.resolution for BOTH min and max
+        image_codec = cap_image_codec
+        max_frame_rate = cap_max_frame_rate if cap_max_frame_rate else 30
+
+        try:
+            response = await self.matter_client.send_device_command(
+                node_id=node_id,
+                endpoint_id=endpoint_id,
+                command=clusters.CameraAvStreamManagement.Commands.SnapshotStreamAllocate(
+                    imageCodec=image_codec,
+                    maxFrameRate=max_frame_rate,
+                    minResolution=cap_resolution,
+                    maxResolution=cap_resolution,
+                    quality=90,
+                ),
+            )
+        except Exception as err:
+            LOGGER.error("Failed to allocate snapshot stream: %s", err)
+            return None
+
+        if response is not None:
+            stream_id = _get_field(response, "snapshotStreamID")
+            if stream_id is not None:
+                LOGGER.debug(
+                    "Snapshot stream allocated: snapshotStreamID=%d "
+                    "(codec=%s, maxFrameRate=%d, resolution=%s)",
+                    stream_id,
+                    image_codec,
+                    max_frame_rate,
+                    cap_resolution,
+                )
+                # Store the resolution for use with CaptureSnapshot
+                self._snapshot_resolution = cap_resolution
+                return stream_id
+        return None
+
+    async def _ensure_snapshot_stream(self) -> int | None:
+        """Ensure a snapshot stream is allocated, reusing cached ID if available.
+
+        Flow (matching the SDK test precondition_one_allocated_snapshot_stream):
+        1. If we already have a cached stream ID, return it.
+        2. Live-read AllocatedSnapshotStreams to check for existing streams.
+        3. If none allocated, allocate a new one using SnapshotCapabilities.
+        """
+        if self._snapshot_stream_id is not None:
+            return self._snapshot_stream_id
+
+        node_id = self._endpoint.node.node_id
+        endpoint_id = self._endpoint.endpoint_id
+        cluster_id = clusters.CameraAvStreamManagement.id
+
+        # Live-read AllocatedSnapshotStreams from the device
+        alloc_attr = (
+            clusters.CameraAvStreamManagement.Attributes.AllocatedSnapshotStreams
+        )
+        alloc_path = f"{endpoint_id}/{cluster_id}/{alloc_attr.attribute_id}"
+
+        try:
+            await self.matter_client.refresh_attribute(node_id, alloc_path)
+        except Exception as err:
+            LOGGER.debug("Failed to refresh AllocatedSnapshotStreams: %s", err)
+
+        allocated = self.get_matter_attribute_value(alloc_attr)
+        if allocated:
+            for stream in allocated:
+                stream_id = _get_field(stream, "snapshotStreamID")
+                if stream_id is not None:
+                    LOGGER.debug(
+                        "Found existing allocated snapshot stream: "
+                        "snapshotStreamID=%d",
+                        stream_id,
+                    )
+                    self._snapshot_stream_id = stream_id
+                    # Also grab the resolution from the allocated stream
+                    min_res = _get_field(stream, "minResolution")
+                    if min_res is not None:
+                        self._snapshot_resolution = min_res
+                    return stream_id
+
+        # No existing streams — allocate a new one
+        stream_id = await self._allocate_snapshot_stream()
+        if stream_id is not None:
+            self._snapshot_stream_id = stream_id
+        return stream_id
+
     async def async_camera_image(
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
-        """Return bytes of camera image."""
-        # Snapshots could be implemented via CameraAvStreamManagement.Commands.SnapshotStreamAllocate
+        """Return a snapshot image from the camera.
+
+        Uses the CameraAvStreamManagement cluster:
+        1. Ensure a snapshot stream is allocated (reuse existing or allocate)
+        2. CaptureSnapshot to get the image bytes
+
+        The LARGE_PAYLOAD transport capability is used because snapshot
+        image data can exceed the default MRP payload size.
+        """
+        stream_id = await self._ensure_snapshot_stream()
+        if stream_id is None:
+            LOGGER.warning(
+                "Cannot capture snapshot: no snapshot stream available"
+            )
+            return None
+
+        # Use the stream's resolution (from allocation) for the request,
+        # matching the SDK test approach. Fall back to requested dimensions.
+        if self._snapshot_resolution is not None:
+            req_width = (
+                _get_field(self._snapshot_resolution, "width")
+                or width
+                or DEFAULT_MAX_WIDTH
+            )
+            req_height = (
+                _get_field(self._snapshot_resolution, "height")
+                or height
+                or DEFAULT_MAX_HEIGHT
+            )
+        else:
+            req_width = width if width is not None else DEFAULT_MAX_WIDTH
+            req_height = height if height is not None else DEFAULT_MAX_HEIGHT
+
+        try:
+            response = await self.matter_client.send_device_command(
+                node_id=self._endpoint.node.node_id,
+                endpoint_id=self._endpoint.endpoint_id,
+                command=clusters.CameraAvStreamManagement.Commands.CaptureSnapshot(
+                    snapshotStreamID=stream_id,
+                    requestedResolution=clusters.CameraAvStreamManagement.Structs.VideoResolutionStruct(
+                        width=req_width,
+                        height=req_height,
+                    ),
+                ),
+                # Snapshot image data can be large; use TCP/large-payload
+                payload_capability=TransportPayloadCapability.LARGE_PAYLOAD,
+            )
+        except Exception as err:
+            LOGGER.error("Error capturing snapshot: %s", err)
+            # Stream may have been deallocated externally; reset cache
+            self._snapshot_stream_id = None
+            self._snapshot_resolution = None
+            return None
+
+        if response is not None:
+            image_data = _get_field(response, "data")
+            if image_data:
+                LOGGER.debug(
+                    "Snapshot captured: %d bytes, codec=%s, resolution=%s",
+                    len(image_data),
+                    _get_field(response, "imageCodec"),
+                    _get_field(response, "resolution"),
+                )
+                if isinstance(image_data, bytes):
+                    return image_data
+                if isinstance(image_data, str):
+                    # Data arrives base64-encoded over the WebSocket JSON protocol
+                    return base64.b64decode(image_data)
+                # List of ints (raw byte values)
+                return bytes(image_data)
+
         return None
 
     async def stream_source(self) -> str | None:
@@ -597,6 +796,31 @@ class MatterCamera(MatterEntity, Camera):
         self._attr_is_on = True
         self.async_write_ha_state()
 
+    async def _deallocate_snapshot_stream(self) -> None:
+        """Deallocate the cached snapshot stream on the device."""
+        stream_id = self._snapshot_stream_id
+        if stream_id is None:
+            return
+        self._snapshot_stream_id = None
+        self._snapshot_resolution = None
+        try:
+            await self.matter_client.send_device_command(
+                node_id=self._endpoint.node.node_id,
+                endpoint_id=self._endpoint.endpoint_id,
+                command=clusters.CameraAvStreamManagement.Commands.SnapshotStreamDeallocate(
+                    snapshotStreamID=stream_id,
+                ),
+            )
+            LOGGER.debug(
+                "Snapshot stream %d deallocated", stream_id
+            )
+        except Exception as err:
+            LOGGER.debug(
+                "Failed to deallocate snapshot stream %d: %s",
+                stream_id,
+                err,
+            )
+
     async def async_turn_off(self) -> None:
         """Turn off camera.
 
@@ -605,8 +829,17 @@ class MatterCamera(MatterEntity, Camera):
         # Clean up any active WebRTC sessions
         for session_id in list(self._webrtc_sessions.keys()):
             await self._cleanup_session(session_id, None)
+        await self._deallocate_snapshot_stream()
         self._attr_is_on = False
         self.async_write_ha_state()
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Handle entity removal from Home Assistant."""
+        # Clean up any active WebRTC sessions
+        for session_id in list(self._webrtc_sessions.keys()):
+            await self._cleanup_session(session_id, None)
+        await self._deallocate_snapshot_stream()
+        await super().async_will_remove_from_hass()
 
     @callback
     def _update_from_device(self) -> None:
