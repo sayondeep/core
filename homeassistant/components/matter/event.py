@@ -80,7 +80,11 @@ class MatterEventEntity(MatterEntity, EventEntity):
                 event_types.append(f"multi_press_{i + 1}")  # noqa: PERF401
         elif feature_map & SwitchFeature.kMomentarySwitch:
             # momentary switch without multi press support
-            event_types.append("initial_press")
+            # Use "pressed" for doorbell, "initial_press" for other switches
+            if self.entity_description.device_class == EventDeviceClass.DOORBELL:
+                event_types.append("pressed")
+            else:
+                event_types.append("initial_press")
             if feature_map & SwitchFeature.kMomentarySwitchRelease:
                 # momentary switch without multi press support can optionally support release
                 event_types.append("short_release")
@@ -123,6 +127,12 @@ class MatterEventEntity(MatterEntity, EventEntity):
             event_type = f"multi_press_{presses}"
         else:
             event_type = EVENT_TYPES_MAP[data.event_id]
+            # Map "initial_press" to "pressed" for doorbell events
+            if (
+                event_type == "initial_press"
+                and self.entity_description.device_class == EventDeviceClass.DOORBELL
+            ):
+                event_type = "pressed"
 
         if event_type not in self.event_types:
             # this should not happen, but guard for bad things

@@ -184,6 +184,7 @@
         "state_attributes": {
           "event_type": {
             "state": {
+              "pressed": "Pressed",
               "initial_press": "[%key:component::matter::entity::event::button::state_attributes::event_type::state::initial_press%]",
               "long_press": "[%key:component::matter::entity::event::button::state_attributes::event_type::state::long_press%]",
               "long_release": "[%key:component::matter::entity::event::button::state_attributes::event_type::state::long_release%]",

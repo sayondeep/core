@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 from matter.clusters import Objects as clusters
@@ -790,7 +791,7 @@ class MatterCamera(MatterEntity, Camera):
 
         To automatically show the camera stream when doorbell is pressed, create
         an automation with:
-        - Trigger: Event entity (event.doorbell_entity_id) with event_type "initial_press"
+        - Trigger: Event entity (event.doorbell_entity_id) with event_type "pressed"
         - Action: Use browser_mod.popup service to open camera view, or navigate to camera page
         """
         self._attr_is_on = True
